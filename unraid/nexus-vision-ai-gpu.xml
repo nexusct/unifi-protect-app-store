@@ -14,7 +14,7 @@
   <WebUI>http://[IP]:[PORT:8090]/setup/</WebUI>
   <Icon>https://raw.githubusercontent.com/nexusct/unifi-protect-app-store/main/assets/icons/camera-tamper.svg</Icon>
   <ExtraParams>--runtime=nvidia --restart unless-stopped</ExtraParams>
-  <Requires>x86-64/AMD64 Unraid server, NVIDIA GPU, the Unraid NVIDIA Driver plugin/runtime, a driver compatible with CUDA 12.1, 16 GB host RAM minimum, and network access to the local UniFi console/NVR. 16 GB GPU VRAM is recommended for mixed analytics; ARM64 and Jetson are not supported.</Requires>
+  <Requires>x86-64/AMD64 Unraid server, NVIDIA GPU, the Unraid NVIDIA Driver plugin/runtime, a driver compatible with CUDA 12.6, 16 GB host RAM minimum, and network access to the local UniFi console/NVR. 16 GB GPU VRAM is recommended for mixed analytics; ARM64 and Jetson are not supported.</Requires>
   <Config Name="Configuration" Target="/config" Default="/mnt/user/appdata/nexus-vision-ai/config" Mode="rw" Description="Protected site configuration, runtime credentials, and trusted controller certificates." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Application data" Target="/data" Default="/mnt/user/appdata/nexus-vision-ai/data" Mode="rw" Description="SQLite state, alert outbox, and analytics indexes." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Model cache" Target="/models" Default="/mnt/user/appdata/nexus-vision-ai/models" Mode="rw" Description="Persistent Torch, Ultralytics, OpenCLIP, and OCR model cache." Type="Path" Display="always" Required="true" Mask="false"/>

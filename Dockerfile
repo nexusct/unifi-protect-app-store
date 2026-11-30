@@ -1,10 +1,12 @@
 # Nexus Vision AI runtime image.
 # CUDA base for GPU inference; CPU profile uses the same image (torch picks device).
-FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04@sha256:f4d8e1264366940438f0353da6f289c7bef069d993d111f8106086ccd18c4a30
+# Ubuntu 24.04 supplies Python 3.12, which the patched Pillow, filelock, and dnspython releases require.
+FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04@sha256:8aef630a54bc5c5146ae5ce68e6af5caa3df0fb690bb91544175c91f307e4356
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PIP_BREAK_SYSTEM_PACKAGES=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip python3-venv \
@@ -14,12 +16,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY requirements.txt requirements.lock ./
-# Ubuntu 22.04 ships a packaging toolchain with known pip/wheel advisories.
+# Ubuntu 24.04's distro pip is outside the pinned application set.
 RUN python -m pip install --upgrade "pip==26.2.1" "wheel==0.48.0" "setuptools==84.0.0"
-# Install the CUDA 12.1 PyTorch pair only from the matching official index,
-# then resolve all remaining application packages from normal PyPI.
-RUN python -m pip install --index-url https://download.pytorch.org/whl/cu121 \
-    "torch==2.5.1" "torchvision==0.20.1"
+# Install the CUDA 12.6 PyTorch pair only from the matching official index.
+# cu121 stops at torch 2.5.1, which is still affected by GHSA-53q9-r3pm-6pq6 and GHSA-63cw-57p8-fm3p.
+# Then resolve all remaining application packages from normal PyPI.
+RUN python -m pip install --index-url https://download.pytorch.org/whl/cu126 \
+    "torch==2.13.0" "torchvision==0.28.0"
 RUN python -m pip install -r requirements.lock
 
 COPY src/ ./src/

@@ -254,28 +254,27 @@ Alerts are logged locally by default. Configure these to forward alerts to exter
 | `VISION_DEVICE` | Compute backend: `cuda` or `cpu` | `cuda` |
 | `VISION_FRAME_INTERVAL` | Seconds between frame analysis (GPU load dial) | `1.0` |
 | `VISION_DATA` | Data directory for snapshots, clips, DB (container path) | `/app/data` |
-| `VISION_ADMIN_TOKEN` | Bearer token for admin API endpoints | `change-me` |
-| `VISION_CONFIG` | Path to sites.yaml config file (container path) | `/app/config/sites.yaml` |
+| `VISION_ADMIN_TOKEN` | Admin token for subscription + operational APIs | `change-me-before-enabling-admin-api` |
+| `VISION_CONTROL_TOKEN` | Bearer token for door unlock | `change-me-before-enabling-door-control` |
+| `VISION_CONFIG` | Path to sites.yaml config file (container path) | `/config/sites.yaml` |
+| `VISION_DATA` | Data directory for snapshots, clips, DB (container path) | `/data` |
 
-**Security**: Treat `VISION_ADMIN_TOKEN` as a password. The system enforces minimum 16-character tokens and rejects the default "change-me" value. Generate a strong random token:
+**Security**: Treat admin and control tokens as passwords. The system rejects empty tokens, any value containing `change-me` (case-insensitive), and tokens shorter than 16 characters. Generate strong random tokens:
 ```bash
 openssl rand -hex 32
 ```
 
-Mount `VISION_DATA` to a host volume in docker-compose.yml for persistence (default: `./data`).
-
 ### Rate Limiting
 
-Built-in rate limits protect public and admin endpoints from abuse:
+Built-in per-IP rate limits (override via env):
 
-| Endpoint | Rate Limit | Purpose |
+| Endpoint | Default | Env override |
 |---|---|---|
-| `POST /api/subscriptions` (signup) | 5/minute per IP | Prevent spam signups |
-| `GET /api/subscriptions/{id}` (status) | 30/minute per IP | Prevent enumeration |
-| `GET /api/subscriptions` (admin list) | 10/minute per IP | Prevent brute-force |
-| `PATCH /api/subscriptions/{id}` (admin) | 20/minute per IP | Prevent brute-force |
-| `POST /unlock/{door_id}` | 5/minute per IP | Prevent unauthorized unlocks |
-| `GET /search` (video search) | 30/minute per IP | Prevent resource exhaustion |
+| `POST /api/subscriptions` (signup) | 5/minute | `VISION_SIGNUP_RATE_LIMIT_PER_MINUTE` |
+| `GET /api/subscriptions` and `GET /{id}` (admin) | 10/minute | `VISION_ADMIN_RATE_LIMIT_PER_MINUTE` |
+| `PATCH /api/subscriptions/{id}` (admin) | 20/minute | `VISION_ADMIN_MUTATE_RATE_LIMIT_PER_MINUTE` |
+| Unlock routes | 5/minute | `VISION_UNLOCK_RATE_LIMIT_PER_MINUTE` |
+| `GET /search` | 30/minute | `VISION_SEARCH_RATE_LIMIT_PER_MINUTE` |
 
 Rate limits are IP-based. Configure `X-Forwarded-For` handling in your reverse proxy if deploying behind NAT.
 

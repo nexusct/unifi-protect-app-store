@@ -35,9 +35,9 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 2. **Camera/NVR Access**: The platform requires credentials to UniFi Protect and optionally UniFi Access. These credentials should use **dedicated read-only accounts** with minimal privileges.
 
-3. **API Security**: Admin endpoints (`/api/subscriptions` list/patch) require `X-Admin-Token` header authentication. Public endpoints (signup, status check) do not require authentication by design.
+3. **API Security**: Subscription status/list/patch, operational routes (`/streams`, `/detectors`, `/search`), and function control routes require `X-Admin-Token`. Only the public signup POST is unauthenticated by design (and rate-limited). Door unlock additionally requires a separate `VISION_CONTROL_TOKEN` bearer.
 
-4. **SSL/TLS Verification**: By default, the platform disables SSL certificate verification for UniFi controllers (common for self-signed certs on local appliances). **This creates a man-in-the-middle risk on untrusted networks.**
+4. **SSL/TLS Verification**: TLS verification defaults to **on** (system trust). Leave `UNIFI_*_VERIFY_SSL` blank for system trust, set an absolute CA-bundle path for private CAs, or set `false` only on an isolated lab network. Disabling verification creates a man-in-the-middle risk.
 
 ## Security Best Practices
 
@@ -62,14 +62,14 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 ### 3. SSL/TLS Configuration
 
-**Risk**: `.env.example` defaults to `UNIFI_PROTECT_VERIFY_SSL=false` and `UNIFI_ACCESS_VERIFY_SSL=false` for ease of setup with self-signed certificates.
+**Default**: verification is on (system trust). UniFi Access example sets `UNIFI_ACCESS_VERIFY_SSL=true`; Protect trust is normally managed by the setup wizard.
 
 **Recommended for production:**
-1. Enable SSL verification: set both to `true`
-2. Install trusted CA certificates or add your UniFi controller's CA cert to the container's trust store
-3. Alternatively, use a reverse proxy with valid certificates
+1. Keep verification enabled (blank or `true`), or set an absolute CA-bundle path for private controllers
+2. Prefer the authenticated `/setup/` wizard certificate review/pin flow over disabling verification
+3. Alternatively, terminate TLS at a reverse proxy with valid certificates
 
-**If you must disable SSL verification** (self-signed certs on isolated network):
+**If you must disable SSL verification** (`false`, isolated lab only):
 - Ensure the camera/NVR network is physically isolated and trusted
 - Document this decision in your deployment notes
 - Monitor network traffic for anomalies
@@ -77,15 +77,14 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 ### 4. Access Control
 
 - Limit access to the Docker host (SSH keys, firewall rules)
-- Protect the `VISION_ADMIN_TOKEN` — this grants full control over subscription data and door unlock capability
-- The system enforces secure token requirements: minimum 16 characters, rejects "change-me" default
-- Built-in rate limiting protects against brute-force attacks:
-  - Signup: 5 requests/minute per IP
-  - Status check: 30 requests/minute per IP
-  - Admin list: 10 requests/minute per IP
-  - Admin updates: 20 requests/minute per IP
-  - Door unlock: 5 requests/minute per IP
-  - Video search: 30 requests/minute per IP
+- Protect `VISION_ADMIN_TOKEN` (subscription + operational APIs) and keep `VISION_CONTROL_TOKEN` distinct for door unlock
+- The system enforces secure token requirements: minimum 16 characters, rejects any token containing "change-me" (case-insensitive)
+- Built-in per-IP rate limiting protects against abuse and brute-force:
+  - Signup: 5 requests/minute
+  - Admin subscription reads (status/list): 10 requests/minute
+  - Admin subscription updates: 20 requests/minute
+  - Door unlock: 5 requests/minute
+  - Video search: 30 requests/minute
 - Consider additional IP allowlisting for the admin API endpoints if exposed
 - Review container logs regularly for unauthorized access attempts and rate limit violations
 
@@ -119,9 +118,9 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 ## Known Limitations
 
-1. **No built-in authentication for public endpoints**: The signup and status endpoints are intentionally public (with rate limiting). If you need stronger authentication, use a reverse proxy with basic auth or OAuth.
+1. **Public signup is unauthenticated**: `POST /api/subscriptions` is intentionally public and rate-limited. Subscription status/list/update require the admin token. If you need stronger controls on signup, put a reverse proxy with auth or CAPTCHA in front.
 
-2. **Admin token is bearer-style**: The `X-Admin-Token` header uses a simple bearer token. Protect it like a password. Consider rotating it after any exposure. The system enforces minimum 16-character tokens and rejects the default "change-me" value.
+2. **Admin/control tokens are bearer-style**: `X-Admin-Token` and `Authorization: Bearer` use shared secrets. Protect them like passwords and rotate after any exposure. Tokens must be at least 16 characters and must not contain "change-me".
 
 3. **SQLite database has no encryption**: Subscription data is stored in `data/subscriptions.db` in plaintext. Encrypt the host volume if required by compliance.
 

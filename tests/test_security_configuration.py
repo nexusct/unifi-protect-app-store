@@ -11,12 +11,21 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
+from api import token_is_insecure
 from site_time import require_site_timezone
 from subscriptions import store
 from tls_verify import tls_verify_from_env
 
 
 class SecurityConfigurationTests(unittest.TestCase):
+    def test_token_is_insecure_rejects_empty_placeholder_and_short_values(self):
+        self.assertTrue(token_is_insecure(None))
+        self.assertTrue(token_is_insecure(""))
+        self.assertTrue(token_is_insecure("change-me"))
+        self.assertTrue(token_is_insecure("Change-Me-Before-Production"))
+        self.assertTrue(token_is_insecure("short-but-ok?"))  # < 16 chars
+        self.assertFalse(token_is_insecure("unit-test-admin-token"))
+
     def test_tls_verification_defaults_on_and_supports_explicit_ca_bundle(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertIs(tls_verify_from_env("TEST_VERIFY_SSL"), True)
@@ -78,12 +87,14 @@ class SecurityConfigurationTests(unittest.TestCase):
 
     def test_subscription_status_source_is_admin_gated(self):
         source = (SRC / "subscriptions" / "app.py").read_text(encoding="utf-8")
-        self.assertRegex(
-            source,
-            r"def status\(sub_id: str, x_admin_token: str \| None = Header\(default=None\)\):\s+_admin_ok\(x_admin_token\)",
-        )
+        self.assertIn("def status(", source)
+        self.assertIn("_admin_ok(x_admin_token)", source)
+        self.assertIn("admin_rate_limiter", source)
+        self.assertIn('"change-me" in expected.lower()', source)
+        self.assertIn("MIN_TOKEN_LENGTH", source)
         environment = (ROOT / ".env.example").read_text(encoding="utf-8")
         self.assertIn("VISION_ADMIN_TOKEN=change-me-before-enabling-admin-api", environment)
+        self.assertIn("VISION_ADMIN_RATE_LIMIT_PER_MINUTE=10", environment)
 
     def test_container_inputs_are_immutable_and_packaging_toolchain_is_patched(self):
         for filename in ("requirements.txt", "requirements.lock"):

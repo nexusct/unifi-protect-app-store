@@ -653,6 +653,43 @@ class PublicApiBlockerTests(unittest.TestCase):
                     200,
                 )
 
+    def test_short_and_placeholder_admin_tokens_disable_operational_api(self):
+        streams = SimpleNamespace(workers=[], status=lambda: [])
+        with patch.object(store, "init_db", return_value=None), patch.dict(
+            os.environ, {"VISION_ADMIN_TOKEN": "short-token"}, clear=False
+        ):
+            client = TestClient(api.create_app(self._pipeline(), streams))
+            self.assertEqual(
+                client.get("/streams", headers={"x-admin-token": "short-token"}).status_code,
+                503,
+            )
+        with patch.object(store, "init_db", return_value=None), patch.dict(
+            os.environ, {"VISION_ADMIN_TOKEN": "Change-Me-Still-Insecure-Token"}, clear=False
+        ):
+            client = TestClient(api.create_app(self._pipeline(), streams))
+            self.assertEqual(
+                client.get("/streams", headers={"x-admin-token": "Change-Me-Still-Insecure-Token"}).status_code,
+                503,
+            )
+
+    def test_admin_subscription_routes_are_rate_limited(self):
+        streams = SimpleNamespace(workers=[], status=lambda: [])
+        headers = {"x-admin-token": "unit-test-admin-token"}
+        with patch.object(store, "init_db", return_value=None), patch.object(
+            store, "list_subs", return_value=[]
+        ), patch.dict(
+            os.environ,
+            {
+                "VISION_ADMIN_TOKEN": "unit-test-admin-token",
+                "VISION_ADMIN_RATE_LIMIT_PER_MINUTE": "2",
+            },
+            clear=False,
+        ):
+            client = TestClient(api.create_app(self._pipeline(), streams))
+            self.assertEqual(client.get("/api/subscriptions", headers=headers).status_code, 200)
+            self.assertEqual(client.get("/api/subscriptions", headers=headers).status_code, 200)
+            self.assertEqual(client.get("/api/subscriptions", headers=headers).status_code, 429)
+
 
 class ReleaseContractTests(unittest.TestCase):
     def test_env_example_has_unique_keys(self):

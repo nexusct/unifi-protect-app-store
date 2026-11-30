@@ -101,8 +101,8 @@ class SecurityConfigurationTests(unittest.TestCase):
         self.assertIn("setuptools==84.0.0", requirements)
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn(
-            "FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04@sha256:"
-            "f4d8e1264366940438f0353da6f289c7bef069d993d111f8106086ccd18c4a30",
+            "FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04@sha256:"
+            "8aef630a54bc5c5146ae5ce68e6af5caa3df0fb690bb91544175c91f307e4356",
             dockerfile,
         )
         self.assertIn('"pip==26.2.1"', dockerfile)

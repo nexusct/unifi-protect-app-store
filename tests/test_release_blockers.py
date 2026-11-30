@@ -689,7 +689,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertEqual(len(values), 6)
         self.assertTrue(all(value.startswith("https://") for value in values), values)
 
-    def test_cuda_121_torch_pairing_is_pinned(self):
+    def test_cuda_126_torch_pairing_is_pinned(self):
         requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
@@ -697,10 +697,10 @@ class ReleaseContractTests(unittest.TestCase):
             (ROOT / relative).read_text(encoding="utf-8").casefold()
             for relative in ("README.md", "landing/index.html", "guide/index.html")
         )
-        self.assertIn("torch==2.5.1", requirements)
-        self.assertIn("torchvision==0.20.1", requirements)
-        self.assertIn("--index-url https://download.pytorch.org/whl/cu121", dockerfile)
-        self.assertNotIn("--extra-index-url https://download.pytorch.org/whl/cu121", dockerfile)
+        self.assertIn("torch==2.13.0", requirements)
+        self.assertIn("torchvision==0.28.0", requirements)
+        self.assertIn("--index-url https://download.pytorch.org/whl/cu126", dockerfile)
+        self.assertNotIn("--extra-index-url https://download.pytorch.org/whl/cu126", dockerfile)
         self.assertEqual(compose.count("platform: linux/amd64"), 2)
         self.assertIsNone(re.search(r"\b(?:jetson|orin)\b", public_hardware_copy))
 

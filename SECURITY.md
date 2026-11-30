@@ -35,9 +35,9 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 2. **Camera/NVR Access**: The platform requires credentials to UniFi Protect and optionally UniFi Access. These credentials should use **dedicated read-only accounts** with minimal privileges.
 
-3. **API Security**: Admin endpoints (`/api/subscriptions` list/patch) require `X-Admin-Token` header authentication. Public endpoints (signup, status check) do not require authentication by design.
+3. **API Security**: Subscription status, list, and update routes require `X-Admin-Token`. Public signup does not. Operational routes and the audited door-unlock route require the admin token, and physical unlock additionally requires the separate control bearer token. The legacy `/unlock/{door_id}` route is disabled.
 
-4. **SSL/TLS Verification**: By default, the platform disables SSL certificate verification for UniFi controllers (common for self-signed certs on local appliances). **This creates a man-in-the-middle risk on untrusted networks.**
+4. **SSL/TLS Verification**: UniFi controller TLS verification is **on by default**. A blank setting or `true` uses system trust. Set `false` only for a controlled lab, or set a filesystem path to the controller CA bundle.
 
 ## Security Best Practices
 
@@ -62,14 +62,14 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 ### 3. SSL/TLS Configuration
 
-**Risk**: `.env.example` defaults to `UNIFI_PROTECT_VERIFY_SSL=false` and `UNIFI_ACCESS_VERIFY_SSL=false` for ease of setup with self-signed certificates.
+**Default**: verification stays enabled. `.env.example` leaves Protect verification blank, which means system trust, and sets Access verification to `true`.
 
 **Recommended for production:**
-1. Enable SSL verification: set both to `true`
-2. Install trusted CA certificates or add your UniFi controller's CA cert to the container's trust store
-3. Alternatively, use a reverse proxy with valid certificates
+1. Keep verification enabled
+2. Install the controller CA and set `UNIFI_PROTECT_VERIFY_SSL` or `UNIFI_ACCESS_VERIFY_SSL` to that bundle path when the appliance certificate is not publicly trusted
+3. Alternatively, terminate TLS at a reverse proxy that presents a trusted certificate
 
-**If you must disable SSL verification** (self-signed certs on isolated network):
+**If you must disable SSL verification** (self-signed certs on an isolated network):
 - Ensure the camera/NVR network is physically isolated and trusted
 - Document this decision in your deployment notes
 - Monitor network traffic for anomalies
@@ -77,15 +77,9 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 ### 4. Access Control
 
 - Limit access to the Docker host (SSH keys, firewall rules)
-- Protect the `VISION_ADMIN_TOKEN` — this grants full control over subscription data and door unlock capability
-- The system enforces secure token requirements: minimum 16 characters, rejects "change-me" default
-- Built-in rate limiting protects against brute-force attacks:
-  - Signup: 5 requests/minute per IP
-  - Status check: 30 requests/minute per IP
-  - Admin list: 10 requests/minute per IP
-  - Admin updates: 20 requests/minute per IP
-  - Door unlock: 5 requests/minute per IP
-  - Video search: 30 requests/minute per IP
+- Protect the `VISION_ADMIN_TOKEN`. It authorizes setup, operational reads, subscription administration, and the audited unlock request. Physical unlock also requires `VISION_CONTROL_TOKEN`.
+- Admin and control routes reject an unset token and any token that still contains the `change-me` placeholder
+- Public signup is limited to `VISION_SIGNUP_RATE_LIMIT_PER_MINUTE` requests per source (default 5)
 - Consider additional IP allowlisting for the admin API endpoints if exposed
 - Review container logs regularly for unauthorized access attempts and rate limit violations
 
@@ -105,7 +99,7 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 ### 7. Container Security
 
-- Run the container as a **non-root user** (see Dockerfile USER directive)
+- The entrypoint drops to `PUID`/`PGID` with `gosu` before starting the application
 - Keep base images updated (rebuild periodically for security patches)
 - Use Docker security features: read-only root filesystem where possible, drop capabilities
 - Enable Docker Content Trust for image verification
@@ -119,13 +113,13 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 ## Known Limitations
 
-1. **No built-in authentication for public endpoints**: The signup and status endpoints are intentionally public (with rate limiting). If you need stronger authentication, use a reverse proxy with basic auth or OAuth.
+1. **Public signup**: `POST /api/subscriptions` is intentionally unauthenticated and rate limited. Subscription status and every administrative or operational route require the admin token. Put a reverse proxy in front before exposing the port beyond the trusted LAN.
 
-2. **Admin token is bearer-style**: The `X-Admin-Token` header uses a simple bearer token. Protect it like a password. Consider rotating it after any exposure. The system enforces minimum 16-character tokens and rejects the default "change-me" value.
+2. **Admin token is bearer-style**: The `X-Admin-Token` header uses a shared bearer token. Protect it like a password and rotate it after any exposure. Placeholder values containing `change-me` are rejected.
 
 3. **SQLite database has no encryption**: Subscription data is stored in `data/subscriptions.db` in plaintext. Encrypt the host volume if required by compliance.
 
-4. **Rate limiting is IP-based**: Built-in rate limits use client IP addresses. Behind proxies or NAT, multiple clients may share the same IP. Configure `X-Forwarded-For` handling in your reverse proxy if needed.
+4. **Signup limiting is source-IP based**: The signup limiter uses the immediate client address. Behind a reverse proxy, configure that proxy so one shared address cannot exhaust or bypass the limit for every caller.
 
 ## Illinois BIPA Compliance
 

@@ -114,7 +114,7 @@ Choose one template:
   analytics, reporting, and small evaluation workloads.
 - `unraid/nexus-vision-ai-gpu.xml` — continuous detector, pose, tracking, and
   embedding workloads. Install the Unraid NVIDIA Driver plugin first and use a
-  host driver compatible with CUDA 12.1.
+  host driver compatible with CUDA 12.6.
 
 Both templates pull `ghcr.io/nexusct/unifi-protect-app-store:latest`, use bridge
 networking, run without privileged mode, and map these persistent directories:
@@ -257,7 +257,7 @@ Alerts are logged locally by default. Configure these to forward alerts to exter
 | `VISION_ADMIN_TOKEN` | Bearer token for admin API endpoints | `change-me` |
 | `VISION_CONFIG` | Path to sites.yaml config file (container path) | `/app/config/sites.yaml` |
 
-**Security**: Treat `VISION_ADMIN_TOKEN` as a password. The system enforces minimum 16-character tokens and rejects the default "change-me" value. Generate a strong random token:
+**Security**: Treat `VISION_ADMIN_TOKEN` as a password. Admin routes reject an unset token and any value that still contains `change-me`. Generate a strong random token:
 ```bash
 openssl rand -hex 32
 ```
@@ -266,18 +266,7 @@ Mount `VISION_DATA` to a host volume in docker-compose.yml for persistence (defa
 
 ### Rate Limiting
 
-Built-in rate limits protect public and admin endpoints from abuse:
-
-| Endpoint | Rate Limit | Purpose |
-|---|---|---|
-| `POST /api/subscriptions` (signup) | 5/minute per IP | Prevent spam signups |
-| `GET /api/subscriptions/{id}` (status) | 30/minute per IP | Prevent enumeration |
-| `GET /api/subscriptions` (admin list) | 10/minute per IP | Prevent brute-force |
-| `PATCH /api/subscriptions/{id}` (admin) | 20/minute per IP | Prevent brute-force |
-| `POST /unlock/{door_id}` | 5/minute per IP | Prevent unauthorized unlocks |
-| `GET /search` (video search) | 30/minute per IP | Prevent resource exhaustion |
-
-Rate limits are IP-based. Configure `X-Forwarded-For` handling in your reverse proxy if deploying behind NAT.
+Public signup (`POST /api/subscriptions`) is limited to `VISION_SIGNUP_RATE_LIMIT_PER_MINUTE` requests per client address, defaulting to 5. Subscription status, operational routes, and audited door control require tokens instead of being left public. The legacy `/unlock/{door_id}` route does not unlock a door.
 
 ## Alert destinations
 

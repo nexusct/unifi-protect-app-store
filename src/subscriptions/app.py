@@ -1,11 +1,12 @@
 """Subscription API router: signup, status check, admin list/manage."""
 import os
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from security_tokens import MIN_TOKEN_LENGTH, token_is_insecure
 from subscriptions import store
 from subscriptions.store import SubscriptionCapacityError
 
@@ -13,6 +14,7 @@ router = APIRouter(prefix="/api/subscriptions", tags=["subscriptions"])
 
 VALID_TIERS = {"starter", "professional", "enterprise"}
 FunctionId = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")]
+SubscriptionStatus = Literal["new", "contacted", "onboarding", "active", "cancelled"]
 
 
 class SignupRequest(BaseModel):
@@ -28,20 +30,36 @@ class SignupRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class AdminStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: SubscriptionStatus
+
+
 def _admin_ok(x_admin_token: str | None):
+    """Validate admin token; reject empty, placeholder, or short values."""
     expected = os.environ.get("VISION_ADMIN_TOKEN", "")
-    if not expected or "change-me" in expected:
-        raise HTTPException(503, "admin token not configured")
+    if token_is_insecure(expected):
+        raise HTTPException(
+            503,
+            "admin token not configured or insecure (must be 16+ chars, not 'change-me')",
+        )
     if x_admin_token is None or not secrets.compare_digest(x_admin_token, expected):
         raise HTTPException(401, "invalid admin token")
 
 
+def _client_source(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _enforce_rate_limit(request: Request, attr: str, detail: str) -> None:
+    limiter = getattr(request.app.state, attr, None)
+    if limiter is None or not limiter.allow(_client_source(request)):
+        raise HTTPException(429, detail, headers={"Retry-After": "60"})
+
+
 @router.post("")
 def signup(request: Request, body: SignupRequest):
-    limiter = getattr(request.app.state, "signup_rate_limiter", None)
-    source = request.client.host if request.client else "unknown"
-    if limiter is None or not limiter.allow(source):
-        raise HTTPException(429, "signup rate limit exceeded", headers={"Retry-After": "60"})
+    _enforce_rate_limit(request, "signup_rate_limiter", "signup rate limit exceeded")
     if body.tier not in VALID_TIERS:
         raise HTTPException(400, f"tier must be one of {sorted(VALID_TIERS)}")
     try:
@@ -53,7 +71,8 @@ def signup(request: Request, body: SignupRequest):
 
 
 @router.get("/{sub_id}")
-def status(sub_id: str, x_admin_token: str | None = Header(default=None)):
+def status(request: Request, sub_id: str, x_admin_token: str | None = Header(default=None)):
+    _enforce_rate_limit(request, "admin_rate_limiter", "admin rate limit exceeded")
     _admin_ok(x_admin_token)
     row = store.get_sub(sub_id)
     if not row:
@@ -66,17 +85,25 @@ def status(sub_id: str, x_admin_token: str | None = Header(default=None)):
 
 
 @router.get("")
-def admin_list(status: str | None = None, x_admin_token: str | None = Header(default=None)):
+def admin_list(
+    request: Request,
+    status: str | None = None,
+    x_admin_token: str | None = Header(default=None),
+):
+    _enforce_rate_limit(request, "admin_rate_limiter", "admin rate limit exceeded")
     _admin_ok(x_admin_token)
     return {"subscriptions": store.list_subs(status)}
 
 
 @router.patch("/{sub_id}")
-def admin_set_status(sub_id: str, body: dict, x_admin_token: str | None = Header(default=None)):
+def admin_set_status(
+    request: Request,
+    sub_id: str,
+    body: AdminStatusUpdate,
+    x_admin_token: str | None = Header(default=None),
+):
+    _enforce_rate_limit(request, "admin_mutate_rate_limiter", "admin rate limit exceeded")
     _admin_ok(x_admin_token)
-    new_status = str(body.get("status", ""))
-    if new_status not in {"new", "contacted", "onboarding", "active", "cancelled"}:
-        raise HTTPException(400, "invalid status")
-    if not store.set_status(sub_id, new_status):
+    if not store.set_status(sub_id, body.status):
         raise HTTPException(404, "subscription not found")
-    return {"ok": True, "id": sub_id, "status": new_status}
+    return {"ok": True, "id": sub_id, "status": body.status}

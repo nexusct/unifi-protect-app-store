@@ -653,6 +653,120 @@ class PublicApiBlockerTests(unittest.TestCase):
                     200,
                 )
 
+    def test_short_and_placeholder_admin_tokens_disable_operational_api(self):
+        streams = SimpleNamespace(workers=[], status=lambda: [])
+        with patch.object(store, "init_db", return_value=None), patch.dict(
+            os.environ, {"VISION_ADMIN_TOKEN": "short-token"}, clear=False
+        ):
+            client = TestClient(api.create_app(self._pipeline(), streams))
+            self.assertEqual(
+                client.get("/streams", headers={"x-admin-token": "short-token"}).status_code,
+                503,
+            )
+        with patch.object(store, "init_db", return_value=None), patch.dict(
+            os.environ, {"VISION_ADMIN_TOKEN": "Change-Me-Still-Insecure-Token"}, clear=False
+        ):
+            client = TestClient(api.create_app(self._pipeline(), streams))
+            self.assertEqual(
+                client.get("/streams", headers={"x-admin-token": "Change-Me-Still-Insecure-Token"}).status_code,
+                503,
+            )
+
+    def test_admin_subscription_routes_are_rate_limited(self):
+        streams = SimpleNamespace(workers=[], status=lambda: [])
+        headers = {"x-admin-token": "unit-test-admin-token"}
+        with patch.object(store, "init_db", return_value=None), patch.object(
+            store, "list_subs", return_value=[]
+        ), patch.dict(
+            os.environ,
+            {
+                "VISION_ADMIN_TOKEN": "unit-test-admin-token",
+                "VISION_ADMIN_RATE_LIMIT_PER_MINUTE": "2",
+            },
+            clear=False,
+        ):
+            client = TestClient(api.create_app(self._pipeline(), streams))
+            self.assertEqual(client.get("/api/subscriptions", headers=headers).status_code, 200)
+            self.assertEqual(client.get("/api/subscriptions", headers=headers).status_code, 200)
+            self.assertEqual(client.get("/api/subscriptions", headers=headers).status_code, 429)
+
+    def test_protect_mutate_routes_share_admin_mutate_rate_limit(self):
+        streams = SimpleNamespace(workers=[], status=lambda: [])
+        headers = {"x-admin-token": "unit-test-admin-token"}
+        runtime = Mock()
+        runtime.export_clip.return_value = {"ok": True}
+        runtime.request_snapshot.return_value = {"ok": True}
+        pipeline = self._pipeline()
+        pipeline.api_runtime = runtime
+        with patch.object(store, "init_db", return_value=None), patch.dict(
+            os.environ,
+            {
+                "VISION_ADMIN_TOKEN": "unit-test-admin-token",
+                "VISION_ADMIN_MUTATE_RATE_LIMIT_PER_MINUTE": "2",
+            },
+            clear=False,
+        ):
+            client = TestClient(api.create_app(pipeline, streams))
+            clip_payload = {
+                "function_id": "manual-bounded-clip-export",
+                "camera_id": "camera-one",
+                "start_ms": 1_800_000_000_000,
+                "end_ms": 1_800_000_010_000,
+            }
+            snapshot_payload = {
+                "function_id": "manual-review-snapshot",
+                "camera_id": "camera-one",
+                "request_id": "snapshot-request-one",
+            }
+            self.assertEqual(
+                client.post(
+                    "/api/functions/protect/clip-export",
+                    json=clip_payload,
+                    headers=headers,
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                client.post(
+                    "/api/functions/protect/snapshot",
+                    json=snapshot_payload,
+                    headers=headers,
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                client.post(
+                    "/api/functions/protect/clip-export",
+                    json=clip_payload,
+                    headers=headers,
+                ).status_code,
+                429,
+            )
+
+    def test_admin_subscription_status_update_rejects_unknown_fields(self):
+        streams = SimpleNamespace(workers=[], status=lambda: [])
+        headers = {"x-admin-token": "unit-test-admin-token"}
+        with patch.object(store, "init_db", return_value=None), patch.object(
+            store, "set_status", return_value=True
+        ) as set_status, patch.dict(
+            os.environ, {"VISION_ADMIN_TOKEN": "unit-test-admin-token"}, clear=False
+        ):
+            client = TestClient(api.create_app(self._pipeline(), streams))
+            rejected = client.patch(
+                "/api/subscriptions/SUB-test",
+                json={"status": "active", "extra": True},
+                headers=headers,
+            )
+            self.assertEqual(rejected.status_code, 422)
+            set_status.assert_not_called()
+            accepted = client.patch(
+                "/api/subscriptions/SUB-test",
+                json={"status": "active"},
+                headers=headers,
+            )
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            set_status.assert_called_once_with("SUB-test", "active")
+
 
 class ReleaseContractTests(unittest.TestCase):
     def test_env_example_has_unique_keys(self):

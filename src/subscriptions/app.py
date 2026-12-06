@@ -1,11 +1,12 @@
 """Subscription API router: signup, status check, admin list/manage."""
 import os
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from security_tokens import MIN_TOKEN_LENGTH, token_is_insecure
 from subscriptions import store
 from subscriptions.store import SubscriptionCapacityError
 
@@ -13,7 +14,7 @@ router = APIRouter(prefix="/api/subscriptions", tags=["subscriptions"])
 
 VALID_TIERS = {"starter", "professional", "enterprise"}
 FunctionId = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")]
-MIN_TOKEN_LENGTH = 16
+SubscriptionStatus = Literal["new", "contacted", "onboarding", "active", "cancelled"]
 
 
 class SignupRequest(BaseModel):
@@ -29,14 +30,15 @@ class SignupRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class AdminStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: SubscriptionStatus
+
+
 def _admin_ok(x_admin_token: str | None):
     """Validate admin token; reject empty, placeholder, or short values."""
     expected = os.environ.get("VISION_ADMIN_TOKEN", "")
-    if (
-        not expected
-        or "change-me" in expected.lower()
-        or len(expected) < MIN_TOKEN_LENGTH
-    ):
+    if token_is_insecure(expected):
         raise HTTPException(
             503,
             "admin token not configured or insecure (must be 16+ chars, not 'change-me')",
@@ -97,14 +99,11 @@ def admin_list(
 def admin_set_status(
     request: Request,
     sub_id: str,
-    body: dict,
+    body: AdminStatusUpdate,
     x_admin_token: str | None = Header(default=None),
 ):
     _enforce_rate_limit(request, "admin_mutate_rate_limiter", "admin rate limit exceeded")
     _admin_ok(x_admin_token)
-    new_status = str(body.get("status", ""))
-    if new_status not in {"new", "contacted", "onboarding", "active", "cancelled"}:
-        raise HTTPException(400, "invalid status")
-    if not store.set_status(sub_id, new_status):
+    if not store.set_status(sub_id, body.status):
         raise HTTPException(404, "subscription not found")
-    return {"ok": True, "id": sub_id, "status": new_status}
+    return {"ok": True, "id": sub_id, "status": body.status}

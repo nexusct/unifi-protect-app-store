@@ -12,6 +12,7 @@ SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
 from api import token_is_insecure
+from security_tokens import MIN_TOKEN_LENGTH, token_is_insecure as shared_token_is_insecure
 from site_time import require_site_timezone
 from subscriptions import store
 from tls_verify import tls_verify_from_env
@@ -19,6 +20,8 @@ from tls_verify import tls_verify_from_env
 
 class SecurityConfigurationTests(unittest.TestCase):
     def test_token_is_insecure_rejects_empty_placeholder_and_short_values(self):
+        self.assertIs(token_is_insecure, shared_token_is_insecure)
+        self.assertEqual(MIN_TOKEN_LENGTH, 16)
         self.assertTrue(token_is_insecure(None))
         self.assertTrue(token_is_insecure(""))
         self.assertTrue(token_is_insecure("change-me"))
@@ -90,8 +93,9 @@ class SecurityConfigurationTests(unittest.TestCase):
         self.assertIn("def status(", source)
         self.assertIn("_admin_ok(x_admin_token)", source)
         self.assertIn("admin_rate_limiter", source)
-        self.assertIn('"change-me" in expected.lower()', source)
-        self.assertIn("MIN_TOKEN_LENGTH", source)
+        self.assertIn("token_is_insecure(expected)", source)
+        self.assertIn("AdminStatusUpdate", source)
+        self.assertIn("from security_tokens import", source)
         environment = (ROOT / ".env.example").read_text(encoding="utf-8")
         self.assertIn("VISION_ADMIN_TOKEN=change-me-before-enabling-admin-api", environment)
         self.assertIn("VISION_ADMIN_RATE_LIMIT_PER_MINUTE=10", environment)

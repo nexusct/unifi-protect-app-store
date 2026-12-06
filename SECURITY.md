@@ -79,12 +79,13 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 - Limit access to the Docker host (SSH keys, firewall rules)
 - Protect `VISION_ADMIN_TOKEN` (subscription + operational APIs) and keep `VISION_CONTROL_TOKEN` distinct for door unlock
 - The system enforces secure token requirements: minimum 16 characters, rejects any token containing "change-me" (case-insensitive)
-- Built-in per-IP rate limiting protects against abuse and brute-force:
+- Built-in per-peer rate limiting protects against abuse and brute-force:
   - Signup: 5 requests/minute
   - Admin subscription reads (status/list): 10 requests/minute
-  - Admin subscription updates: 20 requests/minute
+  - Admin mutates (subscription PATCH, clip-export, snapshot): 20 requests/minute
   - Door unlock: 5 requests/minute
   - Video search: 30 requests/minute
+- Rate limits key off the direct TCP peer (`request.client.host`). The app does **not** trust client-supplied `X-Forwarded-For`. If you terminate TLS at a reverse proxy, configure the proxy/uvicorn trusted-proxy settings so the peer address is meaningful, or put additional limits at the proxy.
 - Consider additional IP allowlisting for the admin API endpoints if exposed
 - Review container logs regularly for unauthorized access attempts and rate limit violations
 
@@ -124,7 +125,7 @@ This platform is designed for deployment on **trusted on-premises networks** alo
 
 3. **SQLite database has no encryption**: Subscription data is stored in `data/subscriptions.db` in plaintext. Encrypt the host volume if required by compliance.
 
-4. **Rate limiting is IP-based**: Built-in rate limits use client IP addresses. Behind proxies or NAT, multiple clients may share the same IP. Configure `X-Forwarded-For` handling in your reverse proxy if needed.
+4. **Rate limiting is peer-based**: Built-in rate limits use the direct connection peer, not spoofable request headers. Behind proxies or NAT, many clients may share one peer address (stricter shared budget) unless the proxy is configured so the app sees distinct trusted peers.
 
 ## Illinois BIPA Compliance
 

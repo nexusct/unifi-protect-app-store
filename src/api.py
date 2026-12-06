@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketplace.api_runtime import APIRuntimeError
+from security_tokens import MIN_TOKEN_LENGTH, token_is_insecure
 
 ROOT = Path("/app")
 LANDING = ROOT / "landing"
@@ -27,6 +28,9 @@ ASSETS = ROOT / "assets"
 DOOR_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 FUNCTION_ID_RE = r"^[a-z0-9][a-z0-9-]{0,127}$"
 REQUEST_ID_RE = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+
+# Re-export for existing importers / tests.
+__all__ = ("MIN_TOKEN_LENGTH", "token_is_insecure", "create_app", "RateLimiter", "SignupRateLimiter")
 
 
 class ClipExportRequest(BaseModel):
@@ -88,17 +92,6 @@ class SignupRateLimiter:
 
 # Keep a stable alias for shared abuse limiting beyond signup.
 RateLimiter = SignupRateLimiter
-
-MIN_TOKEN_LENGTH = 16
-
-
-def token_is_insecure(token: str | None) -> bool:
-    """Reject empty, placeholder, or short tokens (case-insensitive 'change-me')."""
-    if not token:
-        return True
-    if "change-me" in token.lower():
-        return True
-    return len(token) < MIN_TOKEN_LENGTH
 
 
 def authorize_control_request(authorization: Optional[str]) -> None:
@@ -417,11 +410,23 @@ def create_app(pipeline, streams, *, setup_service=None, restart_callback=None):
             detail={"code": exc.code, "message": "Function request rejected"},
         ) from None
 
+    def enforce_admin_mutate_rate_limit(http_request: Request) -> None:
+        limiter = getattr(http_request.app.state, "admin_mutate_rate_limiter", None)
+        source = http_request.client.host if http_request.client else "unknown"
+        if limiter is None or not limiter.allow(source):
+            raise HTTPException(
+                429,
+                "admin mutate rate limit exceeded",
+                headers={"Retry-After": "60"},
+            )
+
     @app.post("/api/functions/protect/clip-export")
     def export_protect_clip(
+        http_request: Request,
         request: ClipExportRequest,
         x_admin_token: str | None = Header(default=None),
     ):
+        enforce_admin_mutate_rate_limit(http_request)
         authorize_operational_request(x_admin_token)
         authorize_function(request.function_id)
         try:
@@ -436,9 +441,11 @@ def create_app(pipeline, streams, *, setup_service=None, restart_callback=None):
 
     @app.post("/api/functions/protect/snapshot")
     def capture_protect_snapshot(
+        http_request: Request,
         request: SnapshotRequest,
         x_admin_token: str | None = Header(default=None),
     ):
+        enforce_admin_mutate_rate_limit(http_request)
         authorize_operational_request(x_admin_token)
         authorize_function(request.function_id)
         try:

@@ -272,7 +272,7 @@ Built-in per-IP rate limits (override via env):
 |---|---|---|
 | `POST /api/subscriptions` (signup) | 5/minute | `VISION_SIGNUP_RATE_LIMIT_PER_MINUTE` |
 | `GET /api/subscriptions` and `GET /{id}` (admin) | 10/minute | `VISION_ADMIN_RATE_LIMIT_PER_MINUTE` |
-| `PATCH /api/subscriptions/{id}` (admin) | 20/minute | `VISION_ADMIN_MUTATE_RATE_LIMIT_PER_MINUTE` |
+| Admin mutates (`PATCH /api/subscriptions/{id}`, clip-export, snapshot) | 20/minute | `VISION_ADMIN_MUTATE_RATE_LIMIT_PER_MINUTE` |
 | Unlock routes | 5/minute | `VISION_UNLOCK_RATE_LIMIT_PER_MINUTE` |
 | `GET /search` | 30/minute | `VISION_SEARCH_RATE_LIMIT_PER_MINUTE` |
 
